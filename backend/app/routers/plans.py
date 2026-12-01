@@ -3,11 +3,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy import select
 from app.database import get_session
-from app.models import Plan, User, Recipe, ShoppingList
-from app.schemas import PlanDay, PlanCreate, PlanResponse, PlanUpdate
+from app.models import Plan, User, Recipe
+from app.schemas import PlanCreate, PlanResponse, PlanUpdate
 from app.dependencies import get_current_user
 from datetime import datetime, timedelta, date
-from collections import Counter
+from app.services import plan_service
 
 router = APIRouter(prefix="/plans", tags=["plans"])
 
@@ -17,57 +17,7 @@ async def create_plan(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session)
 ):
-
-    if len(plan_data.days) != 7:
-        raise HTTPException(status_code=400, detail="Must have exactly 7 days")
-    
-    week_start = plan_data.week_start - timedelta(days=plan_data.week_start.weekday())
-
-    new_plans = []
-    meal_types = ["breakfast", "lunch", "dinner"]
-    for day in plan_data.days:
-        for meal_type in meal_types:
-            recipe_id = getattr(day, f"{meal_type}_recipe_id")
-            if recipe_id:
-                recipe = await session.get(Recipe, recipe_id)
-                if not recipe:
-                    raise HTTPException(status_code=404, detail=f"Recipe {recipe_id} not found")
-                plan = Plan(
-                    user_id = current_user.id,
-                    week_start = week_start,
-                    day_of_week = day.day_of_week,
-                    recipe_id = recipe_id,
-                    meal_type = meal_type
-                )
-                new_plans.append(plan)
-    
-    session.add_all(new_plans)
-    await session.commit()
-
-    for plan in new_plans:
-        await session.refresh(plan)
-
-    ingredient_counts = Counter()
-    for plan in new_plans:
-        recipe = await session.get(Recipe, plan.recipe_id)
-        if recipe and recipe.ingredients:
-            for ingredient in recipe.ingredients:
-                ingredient_counts[ingredient] += 1
-
-    shopping_items = []
-    for ingredient, count in ingredient_counts.items():
-        shopping_items.append(ShoppingList(
-            user_id=current_user.id,
-            week_start=week_start,
-            ingredient=ingredient,
-            quantity=f"{count} шт",
-            purchased=False
-        ))
-
-    if shopping_items:
-        session.add_all(shopping_items)
-        await session.commit()
-        
+    new_plans = await plan_service.create_plan(plan_data, current_user, session)
     return [PlanResponse.model_validate(plan) for plan in new_plans]
 
 @router.get('/current', response_model=list[PlanResponse])
@@ -82,7 +32,6 @@ async def get_current_plan(
         select(Plan)
         .where(Plan.user_id == current_user.id)
         .where(Plan.week_start == week_start)
-        .options(selectinload(Plan.recipe))
     )
     plans = res.scalars().all()
 
@@ -152,14 +101,17 @@ async def delete_plan(
 ):
     res = await session.execute(select(Plan).where(Plan.id == plan_id))
     plan = res.scalar_one_or_none()
-
+    
     if not plan:
         raise HTTPException(status_code=404, detail="Plan not found")
     
     if current_user.id != plan.user_id:
         raise HTTPException(status_code=403, detail="You are not the author of this plan")
-    
+
+    week_start = plan.week_start
     await session.delete(plan)
+
+    await plan_service.generate_shopping_list(week_start, plan.user_id, session)
     await session.commit()
 
 @router.put('/{week_start}')
@@ -217,6 +169,8 @@ async def update_plan(
                     meal_type=meal_type
                 )
                 session.add(new_plan)
+
+    await plan_service.generate_shopping_list(week_start, current_user.id, session)
 
     await session.commit()
 

@@ -111,19 +111,52 @@ async def test_copy_plan_no_token(client: AsyncClient):
     response = await client.post("/plans/copy")
     assert response.status_code == 401
 
-async def test_update_plan_success(client: AsyncClient, auth_headers, test_plan, create_recipe, test_session: AsyncSession):
+async def test_update_plan_success(client: AsyncClient, auth_headers, test_recipe, test_plan, create_recipe, create_shopping_item, test_session: AsyncSession):
     new_recipe = await create_recipe(title="Another recipe")
     await test_session.commit()
     week_start = test_plan.week_start
+    
+    for ingredient in test_recipe.ingredients:
+        await create_shopping_item(ingredient=ingredient, week_start=test_plan.week_start)
+    await test_session.commit() 
+
     response = await client.put(f"/plans/{week_start}", headers=auth_headers, json=make_plan_data(breakfast_recipe_id=new_recipe.id))
     assert response.status_code == 200
+    data = response.json()
+    assert any(p["recipe_id"] == new_recipe.id for p in data)
 
-async def test_update_plan_add_meal(client: AsyncClient, auth_headers, test_plan, create_recipe, test_session: AsyncSession):
+    res = await test_session.execute(
+        select(ShoppingList).where(
+            ShoppingList.user_id == test_plan.user_id,
+            ShoppingList.week_start == week_start
+        )
+    )
+    items = res.scalars().all()
+    ingredients = {item.ingredient for item in items}
+
+    assert set(new_recipe.ingredients) <= ingredients
+    assert not (set(test_recipe.ingredients) & ingredients)
+
+async def test_update_plan_add_meal(client: AsyncClient, auth_headers, test_recipe, test_plan, create_shopping_item, create_recipe, test_session: AsyncSession):
     new_recipe = await create_recipe(title="Another recipe", category="lunch")
     await test_session.commit()
     week_start = test_plan.week_start
+
+    for ingredient in test_recipe.ingredients:
+        await create_shopping_item(ingredient=ingredient, week_start=test_plan.week_start)
+    await test_session.commit()
+
     response = await client.put(f"/plans/{week_start}", headers=auth_headers, json=make_plan_data(lunch_recipe_id=new_recipe.id))
     assert response.status_code == 200
+
+    data = response.json()
+    assert any(p["meal_type"] == "lunch" and p["recipe_id"] == new_recipe.id for p in data)
+
+    res = await test_session.execute(select(ShoppingList).where(ShoppingList.user_id == test_plan.user_id, ShoppingList.week_start == test_plan.week_start))
+    ingredients = {item.ingredient for item in res.scalars().all()}
+
+    assert set(new_recipe.ingredients) <= ingredients
+    assert set(test_recipe.ingredients) <= ingredients
 
 async def test_update_plan_not_found(client: AsyncClient, auth_headers):
     response = await client.put("/plans/2030-01-09", headers=auth_headers, json=make_plan_data(week_start="2030-01-09"))
@@ -138,11 +171,24 @@ async def test_update_plan_no_token(client: AsyncClient):
     response = await client.put("/plans/2025-01-01")
     assert response.status_code == 401
 
-async def test_delete_plan_success(client: AsyncClient, auth_headers, test_plan, test_session: AsyncSession):
+async def test_delete_plan_success(client: AsyncClient, auth_headers, test_recipe, test_plan, create_shopping_item, test_session: AsyncSession):
+    for ingredient in test_recipe.ingredients:
+        await create_shopping_item(ingredient=ingredient, week_start=test_plan.week_start)
+    await test_session.commit()
+
     response = await client.delete(f"/plans/{test_plan.id}", headers=auth_headers)
     assert response.status_code == 204
     plan = await test_session.get(Plan, test_plan.id)
     assert not plan
+
+    res = await test_session.execute(
+    select(ShoppingList).where(
+        ShoppingList.user_id == test_plan.user_id,
+        ShoppingList.week_start == test_plan.week_start
+        )
+    )
+    items = res.scalars().all()
+    assert items == []
 
 async def test_delete_plan_foreign(client: AsyncClient, auth_second_headers, test_plan):
     response = await client.delete(f"/plans/{test_plan.id}", headers=auth_second_headers)
