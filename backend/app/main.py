@@ -5,6 +5,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.routers import users, recipes, plans, shopping, admin
 from time import time
 from app.exceptions import ValidationError
+from app.redis_client import lifespan
 import logging
 
 logging.basicConfig(
@@ -21,7 +22,8 @@ logger = logging.getLogger(__name__)
 app = FastAPI(
     title="Meal Planner API",
     description="API для планирования питания на неделю",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan
 )
 
 app.add_middleware(
@@ -41,11 +43,11 @@ async def log_requests(request: Request, call_next):
     logger.info(f"← {request.method} {request.url.path} - {response.status_code} ({process_time:.3f}s)")
     return response
 
-app.include_router(users.router)
-app.include_router(recipes.router)
-app.include_router(plans.router)
-app.include_router(shopping.router)
-app.include_router(admin.router)
+app.include_router(users.router, prefix="/api/v1")
+app.include_router(recipes.router, prefix="/api/v1")
+app.include_router(plans.router, prefix="/api/v1")
+app.include_router(shopping.router, prefix="/api/v1")
+app.include_router(admin.router, prefix="/api/v1")
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(request: Request, exc: RequestValidationError):

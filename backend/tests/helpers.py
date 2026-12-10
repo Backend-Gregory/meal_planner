@@ -2,6 +2,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from httpx import AsyncClient
 from app.models import User
 
+API_PREFIX = "/api/v1"
+
 def assert_recipe_fields(data: dict, recipe):
     assert data["id"] == recipe.id
     assert data["title"] == recipe.title
@@ -41,7 +43,7 @@ async def create_user(test_session: AsyncSession, email, hashed_password, name, 
     return user
 
 async def create_auth_headers(client: AsyncClient, login_data: dict):
-    response = await client.post("/auth/login", json=login_data)
+    response = await client.post(f"{API_PREFIX}/auth/login", json=login_data)
     token = response.json()["access_token"]
     
     return {"Authorization": f"Bearer {token}"}

@@ -1,7 +1,7 @@
 from httpx import AsyncClient
 from app.models import Recipe
 from sqlalchemy.ext.asyncio import AsyncSession
-from helpers import assert_recipe_fields
+from helpers import assert_recipe_fields, API_PREFIX
 import pytest
 
 recipe_data = {
@@ -15,7 +15,7 @@ recipe_data = {
     }
 
 async def test_create_recipe_success(client: AsyncClient, auth_headers, test_user):
-    response = await client.post("/recipes/", headers=auth_headers, json=recipe_data)
+    response = await client.post(f"{API_PREFIX}/recipes/", headers=auth_headers, json=recipe_data)
     assert response.status_code == 201
     data = response.json()
     assert data["title"] == "New Recipe"
@@ -29,7 +29,7 @@ async def test_create_recipe_success(client: AsyncClient, auth_headers, test_use
     assert data["is_public"] is False
 
 async def test_create_recipe_no_token(client: AsyncClient):
-    response = await client.post("/recipes/", json=recipe_data)
+    response = await client.post(f"{API_PREFIX}/recipes/", json=recipe_data)
     assert response.status_code == 401
 
 @pytest.mark.parametrize("payload", [
@@ -55,16 +55,16 @@ async def test_create_recipe_no_token(client: AsyncClient):
     )
 ])
 async def test_create_recipe_invalid_data(client: AsyncClient, auth_headers, payload):
-    response = await client.post("/recipes/", headers=auth_headers, json=payload)
+    response = await client.post(f"{API_PREFIX}/recipes/", headers=auth_headers, json=payload)
     assert response.status_code == 422
 
 async def test_get_recipes_empty(client: AsyncClient):
-    response = await client.get("/recipes/")
+    response = await client.get(f"{API_PREFIX}/recipes/")
     assert response.status_code == 200
     assert response.json() == []
 
 async def test_get_recipes_with_data(client: AsyncClient, test_recipe):
-    response = await client.get("/recipes/")
+    response = await client.get(f"{API_PREFIX}/recipes/")
     assert response.status_code == 200
     assert len(response.json()) == 1
 
@@ -75,9 +75,9 @@ async def test_get_recipes_pagination(client: AsyncClient, test_user, test_sessi
         recipe_ids.append(recipe.id)
     await test_session.commit()
 
-    response1 = await client.get("/recipes/?limit=2")
-    response2 = await client.get("/recipes/?skip=2&limit=2")
-    response3 = await client.get("/recipes/?skip=10")
+    response1 = await client.get(f"{API_PREFIX}/recipes/?limit=2")
+    response2 = await client.get(f"{API_PREFIX}/recipes/?skip=2&limit=2")
+    response3 = await client.get(f"{API_PREFIX}/recipes/?skip=10")
 
     assert response1.status_code == 200
     ids1 = [r["id"] for r in response1.json()]
@@ -100,7 +100,7 @@ async def test_filter_by_category(client: AsyncClient, category, test_session: A
     await create_recipe(category="breakfast")
     await create_recipe(category="lunch")
 
-    response = await client.get(f"/recipes/?category={category}")
+    response = await client.get(f"{API_PREFIX}/recipes/?category={category}")
     assert response.status_code == 200
     assert len(response.json()) == expected_count
 
@@ -114,7 +114,7 @@ async def test_search_by_title(client: AsyncClient, test_session: AsyncSession, 
     await create_recipe(title="Test2")
     await create_recipe(title="other")
     await test_session.commit()
-    response = await client.get(f"/recipes/?search={search}")
+    response = await client.get(f"{API_PREFIX}/recipes/?search={search}")
     assert response.status_code == 200
     data = response.json()
     assert len(data) == expected_count
@@ -124,17 +124,17 @@ async def test_search_by_title(client: AsyncClient, test_session: AsyncSession, 
             assert search.lower() in recipe["title"].lower()
 
 async def test_get_recipe_success(client: AsyncClient, test_recipe):
-    response = await client.get(f"/recipes/{test_recipe.id}")
+    response = await client.get(f"{API_PREFIX}/recipes/{test_recipe.id}")
     assert response.status_code == 200
     data = response.json()
     assert_recipe_fields(data, test_recipe)
 
 async def test_get_recipe_not_found(client: AsyncClient, test_recipe):
-    response = await client.get(f"/recipes/{2}")
+    response = await client.get(f"{API_PREFIX}/recipes/{2}")
     assert response.status_code == 404
 
 async def test_update_recipe_success(client: AsyncClient, test_recipe, auth_headers):
-    response = await client.patch(f"/recipes/{test_recipe.id}", headers=auth_headers, json=recipe_data)
+    response = await client.patch(f"{API_PREFIX}/recipes/{test_recipe.id}", headers=auth_headers, json=recipe_data)
     assert response.status_code == 200
     data = response.json()
     assert data["id"] == test_recipe.id
@@ -148,15 +148,15 @@ async def test_update_recipe_success(client: AsyncClient, test_recipe, auth_head
     assert data["is_public"] == recipe_data["is_public"]
 
 async def test_update_recipe_foreign(client: AsyncClient, test_recipe, auth_second_headers):
-    response = await client.patch(f"/recipes/{test_recipe.id}", headers=auth_second_headers, json=recipe_data)
+    response = await client.patch(f"{API_PREFIX}/recipes/{test_recipe.id}", headers=auth_second_headers, json=recipe_data)
     assert response.status_code == 403
 
 async def test_update_recipe_not_found(client: AsyncClient, auth_headers):
-    response = await client.patch("/recipes/1", headers=auth_headers, json=recipe_data)
+    response = await client.patch(f"{API_PREFIX}/recipes/1", headers=auth_headers, json=recipe_data)
     assert response.status_code == 404
 
 async def test_update_recipe_no_token(client: AsyncClient, test_recipe):
-    response = await client.patch(f"/recipes/{test_recipe.id}", json=recipe_data)
+    response = await client.patch(f"{API_PREFIX}/recipes/{test_recipe.id}", json=recipe_data)
     assert response.status_code == 401
 
 async def test_update_recipe_partial(client: AsyncClient, test_recipe, auth_headers):
@@ -165,7 +165,7 @@ async def test_update_recipe_partial(client: AsyncClient, test_recipe, auth_head
         "title": new_title
     }
 
-    response = await client.patch(f"/recipes/{test_recipe.id}", json=update_recipe_data, headers=auth_headers)
+    response = await client.patch(f"{API_PREFIX}/recipes/{test_recipe.id}", json=update_recipe_data, headers=auth_headers)
     assert response.status_code == 200
     data = response.json()
 
@@ -173,20 +173,20 @@ async def test_update_recipe_partial(client: AsyncClient, test_recipe, auth_head
     assert_recipe_fields(data, test_recipe)
 
 async def test_delete_recipe_success(client: AsyncClient, test_recipe, auth_headers):
-    delete_response = await client.delete(f"recipes/{test_recipe.id}", headers=auth_headers)
+    delete_response = await client.delete(f"{API_PREFIX}/recipes/{test_recipe.id}", headers=auth_headers)
     assert delete_response.status_code == 204
 
-    get_response = await client.get(f"recipes/{test_recipe.id}")
+    get_response = await client.get(f"{API_PREFIX}recipes/{test_recipe.id}")
     assert get_response.status_code == 404
 
 async def test_delete_recipe_foreign(client: AsyncClient, test_recipe, auth_second_headers):
-    response = await client.delete(f"recipes/{test_recipe.id}", headers=auth_second_headers)
+    response = await client.delete(f"{API_PREFIX}/recipes/{test_recipe.id}", headers=auth_second_headers)
     assert response.status_code == 403
 
 async def test_delete_recipe_not_found(client: AsyncClient, auth_headers):
-    response = await client.delete("recipes/1", headers=auth_headers)
+    response = await client.delete(f"{API_PREFIX}/recipes/1", headers=auth_headers)
     assert response.status_code == 404
 
 async def test_delete_recipe_no_token(client: AsyncClient, test_recipe):
-    response = await client.delete(f"recipes/{test_recipe.id}")
+    response = await client.delete(f"{API_PREFIX}/recipes/{test_recipe.id}")
     assert response.status_code == 401

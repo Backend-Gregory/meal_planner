@@ -11,7 +11,15 @@ from app.services import plan_service
 
 router = APIRouter(prefix="/plans", tags=["plans"])
 
-@router.post('/', response_model=list[PlanResponse], status_code=201)
+@router.post(
+        '/', 
+        response_model=list[PlanResponse],
+        status_code=201,
+        responses={
+            400: {"description": "Invalid plan structure"},
+            404: {"description": "Recipe not found"}
+        }
+)
 async def create_plan(
     plan_data: PlanCreate,
     current_user: User = Depends(get_current_user),
@@ -20,7 +28,10 @@ async def create_plan(
     new_plans = await plan_service.create_plan(plan_data, current_user, session)
     return [PlanResponse.model_validate(plan) for plan in new_plans]
 
-@router.get('/current', response_model=list[PlanResponse])
+@router.get(
+        '/current',
+        response_model=list[PlanResponse]
+)
 async def get_current_plan(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session)
@@ -55,7 +66,13 @@ async def get_plan_by_week(
 
     return [PlanResponse.model_validate(plan) for plan in plans]
 
-@router.post('/copy', response_model=list[PlanResponse])
+@router.post(
+        '/copy',
+        response_model=list[PlanResponse],
+        responses={
+            404: {"description": "Plans not found"}
+        }
+)
 async def copy_plan(
     current_user: User = Depends(get_current_user),
     session: AsyncSession = Depends(get_session)
@@ -93,7 +110,14 @@ async def copy_plan(
 
     return [PlanResponse.model_validate(plan) for plan in new_plans]
 
-@router.delete('/{plan_id}', status_code=204)
+@router.delete(
+        '/{plan_id}',
+        status_code=204,
+        responses={
+            404: {"description": "Plan not found"},
+            403: {"description": "You are not the author of this plan"}
+        }
+)
 async def delete_plan(
     plan_id: int,
     current_user: User = Depends(get_current_user),
@@ -114,7 +138,12 @@ async def delete_plan(
     await plan_service.generate_shopping_list(week_start, plan.user_id, session)
     await session.commit()
 
-@router.put('/{week_start}')
+@router.put(
+        '/{week_start}',
+        responses={
+            404: {"description": "Plan or recipe not found"}
+        }
+)
 async def update_plan(
     week_start: date,
     plan_data: PlanUpdate,
