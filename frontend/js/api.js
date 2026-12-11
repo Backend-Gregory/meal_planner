@@ -1,4 +1,4 @@
-const API_BASE = '/api'
+const API_BASE = '/api/v1'
 
 function getToken() {
     return localStorage.getItem('access_token')
