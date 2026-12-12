@@ -8,6 +8,8 @@ from helpers import create_user, create_auth_headers
 from app.main import app
 from app.database import Base, get_session
 from datetime import date, timedelta
+from app import redis_client
+import fakeredis
 
 @pytest_asyncio.fixture
 async def test_engine():
@@ -191,3 +193,10 @@ async def admin_auth_headers(client: AsyncClient, admin_auth_user):
     }
 
     return await create_auth_headers(client, login_data)
+
+@pytest_asyncio.fixture(autouse=True)
+async def fake_redis():
+    redis_client.redis_client = fakeredis.FakeAsyncRedis(decode_responses=True)
+    yield
+    redis_client.redis_client.aclose()
+    redis_client.redis_client = None
