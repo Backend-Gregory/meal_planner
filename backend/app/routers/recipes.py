@@ -5,7 +5,7 @@ from app.models import Recipe, User
 from app.schemas import RecipeCreate, RecipeResponse, RecipeUpdate
 from app.dependencies import get_current_user
 from app.repositories import recipe_repo
-from app.redis_client import redis_client
+from app import redis_client
 import json
 
 router = APIRouter(prefix="/recipes", tags=["recipes"])
@@ -24,7 +24,7 @@ async def create_recipe(
 )
     new_recipe = await recipe_repo.create_recipe(new_recipe, session)
     await session.commit()
-    await redis_client.incr("recipes:version")
+    await redis_client.redis_client.incr("recipes:version")
     return RecipeResponse.model_validate(new_recipe)
 
 @router.get('/', response_model=list[RecipeResponse])
@@ -35,14 +35,14 @@ async def get_recipes(
     search: str | None = None,
     session: AsyncSession = Depends(get_session)
 ):
-    version = await redis_client.get("recipes:version") or "0"
+    version = await redis_client.redis_client.get("recipes:version") or "0"
     key = f"recipes:v{version}:skip={skip}:limit={limit}:category={category or 'all'}:search={search or 'none'}"
-    cached = await redis_client.get(key)
+    cached = await redis_client.redis_client.get(key)
     if cached:
         return [RecipeResponse.model_validate(recipe) for recipe in json.loads(cached)]
     
     recipes = await recipe_repo.list_with_filters(skip, limit, category, search, session)
-    await redis_client.set(key, json.dumps([r.model_dump() for r in recipes]), ex=300)
+    await redis_client.redis_client.set(key, json.dumps([r.model_dump() for r in recipes]), ex=300)
 
     return [RecipeResponse.model_validate(recipe) for recipe in recipes]
 
@@ -76,7 +76,7 @@ async def update_recipe(
     recipe = await recipe_repo.update_recipe(recipe, update_data)
 
     await session.commit()
-    await redis_client.incr("recipes:version")
+    await redis_client.redis_client.incr("recipes:version")
     return RecipeResponse.model_validate(recipe)
 
 @router.delete('/{recipe_id}', status_code=204)
@@ -97,4 +97,4 @@ async def delete_recipe(
     
     await recipe_repo.delete_recipe(recipe, session)
     await session.commit()
-    await redis_client.incr("recipes:version")
+    await redis_client.redis_client.incr("recipes:version")
