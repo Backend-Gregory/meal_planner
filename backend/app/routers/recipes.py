@@ -42,9 +42,10 @@ async def get_recipes(
         return [RecipeResponse.model_validate(recipe) for recipe in json.loads(cached)]
     
     recipes = await recipe_repo.list_with_filters(skip, limit, category, search, session)
-    await redis_client.redis_client.set(key, json.dumps([r.model_dump() for r in recipes]), ex=300)
+    recipes_response = [RecipeResponse.model_validate(r) for r in recipes]
+    await redis_client.redis_client.set(key, json.dumps([r.model_dump() for r in recipes_response]), ex=300)
 
-    return [RecipeResponse.model_validate(recipe) for recipe in recipes]
+    return recipes_response
 
 @router.get('/{recipe_id}', response_model=RecipeResponse)
 async def get_recipe(recipe_id: int, session: AsyncSession = Depends(get_session)):
